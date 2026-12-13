@@ -4,6 +4,24 @@ import cv2
 import time
 import argparse
 
+# An FPS tracker that computes exponentialy moving average FPS
+class FPSTracker:
+    def __init__(self, ratio=0.5):
+        self._last_tick = None
+        self._avg_fps = None
+        self.ratio = ratio
+    def tick(self):
+        if self._last_tick is None:
+            self._last_tick = time.time()
+            return None
+        t_new = time.time()
+        fps_sample = 1.0 / (t_new - self._last_tick)
+        self._avg_fps = self.ratio * fps_sample + (1 - self.ratio) * self._avg_fps if self._avg_fps is not None else fps_sample
+        self._last_tick = t_new
+        return self.get()
+    def get(self):
+        return self._avg_fps
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--webcam-id', type=int, default=0, help='웹캠 ID (기본값: 0)')
@@ -19,7 +37,7 @@ def main():
     # 웹캠 초기화
     cap = cv2.VideoCapture(args.webcam_id)
     if not cap.isOpened():
-        print(f"✗ 웹캠 {args.webcam_id}을 열 수 없습니다.")
+        print(f"웹캠 {args.webcam_id}을 열 수 없습니다.")
         return
     
     # 웹캠 설정
@@ -43,7 +61,7 @@ def main():
     # 백엔드 정보
     backend = cap.getBackendName()
     
-    print(f"✓ 웹캠 초기화 완료")
+    print(f"웹캠 초기화 완료")
     print(f"실제 해상도: {actual_width}x{actual_height}")
     print(f"실제 FPS: {actual_fps}")
     print(f"백엔드: {backend}")
@@ -54,8 +72,7 @@ def main():
     
     # FPS 측정 변수
     frame_count = 0
-    start_time = time.time()
-    fps_display = 0.0
+    fps_tracker = FPSTracker(ratio=0.3)  # 더 부드러운 평균을 위해 ratio 조정
     
     try:
         while True:
@@ -66,11 +83,8 @@ def main():
             
             frame_count += 1
             
-            # FPS 계산 (10프레임마다)
-            if frame_count % 10 == 0:
-                current_time = time.time()
-                fps_display = 10.0 / (current_time - start_time)
-                start_time = current_time
+            # FPS 계산
+            fps_estimate = fps_tracker.tick()
             
             # 웹캠 정보를 화면에 표시
             info_y = 30
@@ -87,8 +101,15 @@ def main():
             cv2.putText(frame, f'Resolution: {actual_width}x{actual_height}', (10, info_y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
             info_y += line_height
             
-            # FPS 정보
-            cv2.putText(frame, f'Set FPS: {actual_fps} / Real FPS: {fps_display:.1f}', (10, info_y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+            # FPS 정보 (inference_webcam 스타일)
+            if fps_estimate is not None:
+                fps_message = f"{int(fps_estimate)} fps | {actual_width}x{actual_height}"
+                cv2.putText(frame, fps_message, (10, info_y), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0), 3)  # 검은 외곽선
+                cv2.putText(frame, fps_message, (10, info_y), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)  # 흰색 텍스트
+            info_y += line_height + 10
+            
+            # 상세 FPS 정보
+            cv2.putText(frame, f'Set FPS: {actual_fps:.1f}', (10, info_y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
             info_y += line_height
             
             # 화질 설정
@@ -134,7 +155,7 @@ def main():
     finally:
         cap.release()
         cv2.destroyAllWindows()
-        print("✓ 테스트 완료")
+        print("테스트 완료")
 
 if __name__ == '__main__':
     main()
